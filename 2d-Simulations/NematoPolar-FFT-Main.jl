@@ -1,3 +1,5 @@
+# This code is the main script to run 2d hydrodynamic simulations of nematopolar fluids.
+
 include("NematoPolar-FFT-InputParams.jl")
 include("NematoPolar-FFT-Kernels.jl")
 
@@ -15,7 +17,7 @@ function main()
         eps        = 1e-8;     # Small constant.
         
         # Dynamical fields
-        C     = CUDA.zeros(Float64, N, N)         # Actin filaments
+        ρ     = CUDA.zeros(Float64, N, N)         # Density field
         P     = CUDA.zeros(Float64, N, N, 2)      # Polar field:    1 → x, 2 → y
         Q     = CUDA.zeros(Float64, N, N, 2)      # Nematic field:  1 → Qxx=-Qyy, 2 → xy=yx
         V     = CUDA.zeros(Float64, N, N, 2)      # Velocity field: 1 → x, 2 → y
@@ -24,7 +26,7 @@ function main()
         H     = CUDA.zeros(Float64, N, N, 2)      # Molecular field for nematic field
         
         # Copy of CUDA arrays on CPU.
-        C_cpu   = zeros(Float64, N, N)            # Copy of C on CPU
+        ρ_cpu   = zeros(Float64, N, N)            # Copy of ρ on CPU
         P_cpu   = zeros(Float64, N, N, 2)         # Copy of P on CPU
         Q_cpu   = zeros(Float64, N, N, 2)         # Copy of Q on CPU
         V_cpu   = zeros(Float64, N, N, 2)         # Copy of V on CPU
@@ -36,11 +38,11 @@ function main()
         ΔP    = CUDA.zeros(Float64, N, N, 2)     # Laplacian of Px, Py
         ∇Q    = CUDA.zeros(Float64, N, N, 4)     # 1 → ∂xQ1, 2 → ∂xQ2, 3 → ∂yQ1, 4 → ∂yQ2
         ΔQ    = CUDA.zeros(Float64, N, N, 2)     # Laplacian of Q1, Q2
-        ∇C    = CUDA.zeros(Float64, N, N, 2)     # 1 → xx, 2 → yy
-        ΔC    = CUDA.zeros(Float64, N, N)        # Laplacian of C
+        ∇ρ    = CUDA.zeros(Float64, N, N, 2)     # 1 → xx, 2 → yy
+        Δρ    = CUDA.zeros(Float64, N, N)        # Laplacian of ρ
         ∇V    = CUDA.zeros(Float64, N, N, 4)     # 1 → xx, 2 → xy, 3 → yx, 4 → yy
-        ∂xCvx = CUDA.zeros(Float64, N, N)        # Advection flux along x
-        ∂yCvy = CUDA.zeros(Float64, N, N)        # Advection flux along x
+        ∂xρVx = CUDA.zeros(Float64, N, N)        # Advection flux along x
+        ∂yρVy = CUDA.zeros(Float64, N, N)        # Advection flux along x
         
         # Factors for FFT derivatives
         factor_∂x  = CUDA.zeros(ComplexF64, Lkx, N)
@@ -50,20 +52,21 @@ function main()
         @cuda threads = block_dim blocks = gridFFT_dim kernel_compute_FFTderivative_factors!(factor_∂x, factor_∂y, factor_Δ, kx, ky, kx2, ky2)
 
         # FFT
-        FC  = CUDA.zeros(ComplexF64, Lkx, N)      # FFT of C
+        Fρ  = CUDA.zeros(ComplexF64, Lkx, N)      # FFT of ρ
         FV  = CUDA.zeros(ComplexF64, Lkx, N, 2)   # FFT of V
         FP  = CUDA.zeros(ComplexF64, Lkx, N, 2)   # FFT of P
         FQ  = CUDA.zeros(ComplexF64, Lkx, N, 2)   # FFT of Q
         Fσ  = CUDA.zeros(ComplexF64, Lkx, N, 4)   # FFT of σ
         
         # Initialize CUDA kernels
-        Compute_stress!         = @cuda launch=false kernel_Compute_stress!(σ_nv, h, H, C, ∇C, P, ∇P, ΔP, Q, ∇Q, ΔQ)
+        Compute_stress!         = @cuda launch=false kernel_Compute_stress!(σ_nv, h, H, ρ, ∇ρ, P, ∇P, ΔP, Q, ∇Q, ΔQ)
         UpdateVelocity_Fourier! = @cuda launch=false kernel_UpdateVelocity_Fourier!(FV, Fσ, kx, ky)
-        Update_PQ!              = @cuda launch=false kernel_Update_PQ!(P, Q, h, H, ∇P, ∇Q, V, ∇V, C, Δt)
+        Update_PQ!              = @cuda launch=false kernel_Update_PQ!(P, Q, h, H, ∇P, ∇Q, V, ∇V, ρ, Δt)
 
 
         # ------ INITIAL CONDITIONS ------ #
-        CHSS = C0
+        # Homogeneous density for initial condition.
+        ρHSS = ρ0
 
         # Initialize the system on CPU then copy to GPU.
         # First, check whether a file already exists in the data folder. If so,
@@ -83,58 +86,58 @@ function main()
             latest_file = string(file,"data_",@sprintf("%08d", latest_num),".jld")
             println("File already exists. Resuming simulation from ",basename(latest_file),"\n")
             # Import data from latest file
-            C_cpu  = load(string(latest_file), "C")
-            P_cpu  = load(string(latest_file), "P")
-            Q_cpu  = load(string(latest_file), "Q")
-            # Renormalize densities to C0 and save them back to initial condition
-            norm     = mean(C_cpu)
-            @. C_cpu = C_cpu/norm*C0
+            ρ_cpu  = load(string(latest_file), "C") # Density (concentration C) field
+            P_cpu  = load(string(latest_file), "P") # Polar field
+            Q_cpu  = load(string(latest_file), "Q") # Nematic field
+            # Renormalize densities to ρ0 and save them back to initial condition
+            norm     = mean(ρ_cpu)
+            @. ρ_cpu = ρ_cpu/norm*ρ0
             num = latest_num + 1
             # Increase NextStoreTime to avoid overwriting the initial condition.
             NextStoreTime += Δt_Store
         # If no data file exists, initialize the system.
         else
             # Initial conditions for density fields and polar field, respectively.
-            IC  = zeros(Float64, N, N)
+            Iρ  = zeros(Float64, N, N)
             ICP = zeros(Float64, N, N, 2)
             ICQ = zeros(Float64, N, N, 2)
             # Initialize noise for density fields and for polar field, respectively.
-            NoiseC  = rand(N, N)
+            Noiseρ  = rand(N, N)
             NoiseP  = rand(N, N, 2)
             NoiseQ  = rand(N, N, 2)
-            get_CentredNoise!(NoiseC, η0)   
+            get_CentredNoise!(Noiseρ, η0)   
             get_CentredNoisePQ!(NoiseP, ηP)
             get_CentredNoisePQ!(NoiseQ, ηQ)
             if Initialization=="Homogeneous"
-                IC[:,:] .= 1.0
+                Iρ[:,:] .= 1.0
             # Polarized initial conditions along x direction,
             # according to the energy minima.
             elseif Initialization=="Polarized"
-                S1 = √((aQ/bQ) * (1.0 + χ^2/(4.0*bp*aQ)))
-                IC[:,:] .= 1.0
+                S1 = √((αQ/βQ) * (1.0 + χ^2/(4.0*βp*αQ)))
+                Iρ[:,:] .= 1.0
                 ICQ[:,:,1] .= 0.5*S1
-                ICP[:,:,1] .= √(0.5*S1*abs(χ)/bp)
+                ICP[:,:,1] .= √(0.5*S1*abs(χ)/βp)
             # Initialize the system in a loop configuration.
             # Fields are polarized along x, and they exhibit a defect 
             # loop.
             elseif Initialization=="Loop"
-                S1 = √((aQ/bQ) * (1.0 + χ^2/(4.0*bp*aQ)))
-                IC[:,:] .= 1.0
+                S1 = √((αQ/βQ) * (1.0 + χ^2/(4.0*βp*αQ)))
+                Iρ[:,:] .= 1.0
                 ICQ[:,:,1] .= 0.5*S1
-                ICP[:,:,1] .= √(0.5*S1*abs(χ)/bp)
-                get_Loop!(IC, ICP, ICQ, 0.25*L, 0.1)
+                ICP[:,:,1] .= √(0.5*S1*abs(χ)/βp)
+                get_Loop!(Iρ, ICP, ICQ, 0.25*L, 0.1)
             else
                 println("Error: the system was not correctly initialized.\n")
                 return nothing
             end
-            @. C_cpu[:,:]   = CHSS  * (IC + NoiseC)
+            @. ρ_cpu[:,:]   = ρHSS  * (Iρ + Noiseρ)
             @. P_cpu[:,:,:] = ICP + NoiseP
             @. Q_cpu[:,:,:] = ICQ + NoiseQ
             # Initialize filename identifier
             num = 0
         end
         # Copy from CPU to CUDA arrays
-        copyto!(C,C_cpu)
+        copyto!(ρ,ρ_cpu)
         copyto!(P,P_cpu)
         copyto!(Q,Q_cpu)
 
@@ -145,18 +148,18 @@ function main()
             # ----- Store data ----- # 
             if (t >= NextStoreTime)
                 # First, copy CUDA arrays on CPU, then store data.
-                copyto!(C_cpu, C)
+                copyto!(ρ_cpu, ρ)
                 copyto!(P_cpu, P)
                 copyto!(Q_cpu, Q)
                 copyto!(V_cpu, V)
 
-                if any(isnan, C_cpu)
+                if any(isnan, ρ_cpu)
                     print("Error: NaN. Stop simulation.")
                     return 1    # If there are errors, stop the simulations.
                 end
-                numm = @sprintf("%08d", num)     # Filename identifier to string
-                global nm = string(file,"/data_",numm,".jld") # Output filename is data_XXXXX.jld
-                save(nm, "C", C_cpu, "V", V_cpu, "P", P_cpu, "Q", Q_cpu)
+                numm = @sprintf("%08d", num)                             # Filename identifier to string
+                global nm = string(file,"/data_",numm,".jld")            # Output filename is data_XXXXX.jld
+                save(nm, "C", ρ_cpu, "V", V_cpu, "P", P_cpu, "Q", Q_cpu) # Concentration C (= ρ), Velocity V, Polar field P, Nematic field Q
                 # Compute elapsed time in seconds
                 elapsed_time = time()-start_time
                 # Print on .out file
@@ -170,7 +173,7 @@ function main()
             # we first compute all gradient terms in Fourier space, then perform
             # the inverse transform.  
             # Fourier-transform of the fields
-            FC  .= W * C
+            Fρ  .= W * ρ
             
             # Polar and nematic fields → F[P], F[Q] → ∇P, ∇Q, ΔP in real space
             for i=1:2
@@ -185,12 +188,12 @@ function main()
                 @views ΔQ[:,:,i]    .= Wi * (factor_Δ  .* FQ[:,:,i]) # Update Laplacian of Q
             end
 
-            # Actin concentration C → F[C] → ∇C in real space
-            @views ∇C[:,:,1] .= Wi * (factor_∂x .* FC)
-            @views ∇C[:,:,2] .= Wi * (factor_∂y .* FC)
-            @views ΔC        .= Wi * (factor_Δ  .* FC)
+            # Actin concentration ρ → F[ρ] → ∇ρ in real space
+            @views ∇ρ[:,:,1] .= Wi * (factor_∂x .* Fρ)
+            @views ∇ρ[:,:,2] .= Wi * (factor_∂y .* Fρ)
+            @views Δρ        .= Wi * (factor_Δ  .* Fρ)
             # Compute chemical potential, molecular field, stress
-            Compute_stress!(σ_nv, h, H, C, ∇C, P, ∇P, ΔP, Q, ∇Q, ΔQ; threads = block_dim, blocks = grid_dim)
+            Compute_stress!(σ_nv, h, H, ρ, ∇ρ, P, ∇P, ΔP, Q, ∇Q, ΔQ; threads = block_dim, blocks = grid_dim)
             
             # 2/ We Fourier-transform the non-viscous stress and determine the velocity
             # in Fourier space.
@@ -213,14 +216,14 @@ function main()
             end
 
             # 3/ Dynamics of the polar field
-            Update_PQ!(P, Q, h, H, ∇P, ∇Q, V, ∇V, C, Δt; threads = block_dim, blocks = grid_dim)
+            Update_PQ!(P, Q, h, H, ∇P, ∇Q, V, ∇V, ρ, Δt; threads = block_dim, blocks = grid_dim)
             
             # 4/ Dynamics of the density fields
             # Advective terms in Fourier → real space
-            @views ∂xCvx .= Wi * (factor_∂x .* (W * (C .* V[:,:,1]) ) )
-            @views ∂yCvy .= Wi * (factor_∂y .* (W * (C .* V[:,:,2]) ) )
+            @views ∂xρVx .= Wi * (factor_∂x .* (W * (ρ .* V[:,:,1]) ) )
+            @views ∂yρVy .= Wi * (factor_∂y .* (W * (ρ .* V[:,:,2]) ) )
             # Update the density fields.
-            @. C += Δt*(-∂xCvx  -∂yCvy  + D0*ΔC - Rd*(C-C0))
+            @. ρ += Δt*(-∂xρVx  -∂yρVy  + D0*Δρ - Rd*(ρ-ρ0))
             t += Δt
         end
     end

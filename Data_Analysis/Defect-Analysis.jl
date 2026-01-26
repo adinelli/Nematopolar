@@ -1,3 +1,4 @@
+# Import relevant packages
 using CairoMakie
 using JLD
 using Printf
@@ -20,17 +21,17 @@ include("./DefectAnalysis-Utilities.jl")
 include("./Measure_Properties_Along_String.jl")
 
 CairoMakie.activate!(type = "png")
-
 eps = 1e-6
 
-# Choose directories for data and where to store figures
-dir_df = "./"
-dir_fig = "./Figures/"
+# IMPORTANT: Set directories for data and figures
+dir_df  = "./Example_Data/"
+dir_fig = "./Example_Output/"
+isdir(dir_fig) || mkpath(dir_fig)  # Create output directory if it does not exist
 
 # Read data frame in csv. The data frame is structured as follows:
 # simul_idx | param1 | param2 | ...
 df = CSV.read(dir_df*"DF.csv", DataFrame)
-N_sim = nrow(df)    # Number of simulations
+N_sim = nrow(df) # Number of simulations
 
 
 # ------------------------------------------------------------------------------------------------------- #
@@ -39,12 +40,11 @@ N_sim = nrow(df)    # Number of simulations
 # Parameters and flags
 stepp = 10                    # Skips grid points when plotting nematic/polar fields
 overwrite_flag      = true    # If true ⟶ Overwrite pre-existing data.
-draw_mask_flag      = false   # If true ⟶ Draw the masked data.
+draw_mask_flag      = true    # If true ⟶ Draw the masked data.
 exclude_patchy_flag = false   # If true ⟶ Exclude patchy regions (with holes) from the analysis.
 nematic_flag        = true    # If true ⟶ Compute statistics for nematic defects.
 polar_flag          = true    # If true ⟶ Compute statistics for polar defects.
 plot_scale          = 1.0
-K                   = 1       # Number of snapshots over which to average the defect properties (starting from the end)
 
 options = Dict(
     "overwrite_flag"      => overwrite_flag,
@@ -67,7 +67,7 @@ function defect_analysis(idx, options)
     # Simulation index
     path = @sprintf("%d", idx)
     # Data folder
-    dird  = dir_df*"Data/"*path*"/"
+    dird  = dir_df*path*"/"
     println("Data in: $dird")
 
     # Import options
@@ -88,6 +88,8 @@ function defect_analysis(idx, options)
     nematic_flag *= hasQ
 
     # -------------------------- INITIALIZE OUTPUTS ----------------------- #
+    # Create specific paths for outputs
+    isdir(dir_fig*path) || mkpath(dir_fig*path)
     # Figure output directories and output file names
     csv_path = dir_fig*path*"/Defect_properties.csv"
     # Remove file if it exists and overwrite it
@@ -96,36 +98,24 @@ function defect_analysis(idx, options)
     # Build column names
     header = [:t]
     if polar_flag
-        append!(header, [:rhoP, :rhoplus, :rhomin, :rho0, :Lmean, :Lplus, :Lmin, :L0])
+        append!(header, [:NdefectP, :NdefectPlusP, :NdefectMinP, :Ndefect0P, :Lmean, :Lplus, :Lmin, :L0])
     end
     if nematic_flag
-        append!(header, [:rhoQ, :rhoplusQ, :rhominQ, :Amean, :Aplus, :Amin])
+        append!(header, [:NdefectQ, :NdefectPlusQ, :NdefectMinQ, :Amean, :Aplus, :Amin])
     end
     # Create empty DataFrame with those headers
     header_line = DataFrame([Vector{Any}() for _ in header], header)
     # Write the header
     CSV.write(csv_path, header_line)
     
-    # Create the paths for the images
-    dirf  = dir_fig*path*"/Defect_Analysis/"
-    mkpath(dirf)
-    num_files = length(files_names)    # Number of files
-    # If in the target folder there are already .png files stored, the total number of images to produce 
-    # is equal to num_files minus the number of pictures in dirf.
-    num_pict = length(filter!(endswith(".png"), readdir(dirf))); 
+    # Specific folder for skeletons
+    if draw_mask_flag
+        dirf  = dir_fig*path*"/Skeleton-Masks/"
+        isdir(dirf) || mkpath(dirf)
+    end
 
-    # Create directories for profiles
-    dirf_profiles    = ["/Profiles_Density/", "/Profiles_Pressure/", "/Profiles_AntiSymmetric_Stress/", "/Profiles_Velocity/", "/Profiles_Q/", "/Profiles_P/"]
-    @. dirf_profiles = dir_fig*path*dirf_profiles
-    for _dirf in dirf_profiles
-        mkpath(_dirf)
-    end
-    
-    if overwrite_flag
-        # Set num_pict to 0 and overwrite pre-existing data
-        num_pict=0
-    end
-    println(num_files-num_pict, " / ", num_files) 
+    # Numbers of files to process
+    num_files = length(files_names) 
     
     # Set parameters
     dt = df[idx, :StoreInter]
@@ -134,9 +124,9 @@ function defect_analysis(idx, options)
     Δx = L/N
 
     # Perform the analysis only if there are new files to process.
-    if num_files > 0 && num_files > num_pict
+    if num_files > 0
         # Extract the size of the spatial grid.
-        Nx, Ny = size(load(string(dird,files_names[1]), "C"))
+        Nx, Ny = size(load(string(dird,files_names[1]), "C"))  # Extract grid size from concentration field
         # Build the grid
         x = 1:stepp:Nx
         y = 1:stepp:Ny
@@ -144,18 +134,18 @@ function defect_analysis(idx, options)
         Δy    = L/N
 
         # Import relevant parameters 
-        ar  = Float64(df[idx, :ar])
-        ap  = Float64(df[idx, :ap])
-        bp  = Float64(df[idx, :bp])
-        kp  = Float64(df[idx, :kp])
-        aQ  = Float64(df[idx, :aQ])
-        bQ  = Float64(df[idx, :bQ])
+        a   = Float64(df[idx, :a])
+        αp  = Float64(df[idx, :alphaP])
+        βp  = Float64(df[idx, :betaP])
+        kp  = Float64(df[idx, :kP])
+        αQ  = Float64(df[idx, :alphaQ])
+        βQ  = Float64(df[idx, :betaQ])
         kQ  = Float64(df[idx, :kQ])
         χ   = Float64(df[idx, :chi])
-        C0  = Float64(df[idx, :C0])        
+        ρ0  = Float64(df[idx, :rho0])        
 
         # Define all relevant fields (gradients)
-        ∇C = zeros(Float64,N,N,2) # Gradients of density field
+        ∇ρ = zeros(Float64,N,N,2) # Gradients of density field
         ∇P = zeros(Float64,N,N,4) # Gradients of polar field
         ∇Q = zeros(Float64,N,N,4) # Gradients of nematic field
         ΔP = zeros(Float64,N,N,2) # Laplacians of polar field
@@ -178,14 +168,14 @@ function defect_analysis(idx, options)
         M_top_left_PBC     = zeros(2*N, 2*N); 
         S_top_left_PBC     = zeros(2*N, 2*N); 
         Π_top_left_PBC     = zeros(2*N, 2*N); 
-        C_top_left_PBC     = zeros(2*N, 2*N); 
+        ρ_top_left_PBC     = zeros(2*N, 2*N); 
         σa_top_left_PBC    = zeros(2*N, 2*N); 
         V_top_left_vector_field_PBC = zeros(2*N, 2*N, 2);
 
-        # Data analysis for each snapshot (except t==0)
-        for i=2:num_files
+        # Data analysis for each snapshot
+        for i=1:num_files
             t  = floor(Int,parse(Int, files_names[i][6:end-4])*dt)
-            C  = load(string(dird,files_names[i]), "C")
+            ρ  = load(string(dird,files_names[i]), "C")
             V  = load(string(dird,files_names[i]), "V")
             # Rescale speed by its maximal value
             max_V = sqrt(maximum(V[:,:,1].^2 .+ V[:,:,2].^2))
@@ -238,7 +228,7 @@ function defect_analysis(idx, options)
                 end
 
                 # Consider only simple regions for the analysis
-                contours, contour_paths = ExtractContour(simple_labels);
+                contoursP,contour_paths = ExtractContour(simple_labels);
                 perimeters, pcharges    = Defect_Perimeter_and_Charge(contour_paths,theta,"Polar");
                 areas                   = Defect_Area(simple_labels, Nstrings);
                 order_parameters        = Value_Order_Parameters(simple_labels, M, S, Nstrings);
@@ -250,10 +240,10 @@ function defect_analysis(idx, options)
                 string_widths   .*= Δx
 
                 # Compute number of strings with +1, -1 and 0 charges
-                ρP_     = Nstrings #/ (L^2);
-                ρP_plus = sum(pcharges .== 1)  #/ (L^2);
-                ρP_min  = sum(pcharges .== -1) #/ (L^2);
-                ρP_0    = sum(pcharges .== 0)  #/ (L^2);
+                ρP_     = Nstrings;
+                ρP_plus = sum(pcharges .== 1);
+                ρP_min  = sum(pcharges .== -1);
+                ρP_0    = sum(pcharges .== 0);
                 # Average length of plus, min, and zero charge strings
                 Lmean = length(string_lengths)>0 ? mean(string_lengths) : 0;
                 Lplus = length(string_lengths[pcharges .==-1])>0 ? mean(string_lengths[pcharges .== 1]) : 0;
@@ -295,13 +285,13 @@ function defect_analysis(idx, options)
                 Ndefects = maximum(simple_labels);
 
                 # Consider only simple regions for the analysis
-                contours, contour_paths = ExtractContour(simple_labels);
-                perimeters, charges     = Defect_Perimeter_and_Charge(contour_paths,theta,"Nematic");
+                contoursQ, contour_paths = ExtractContour(simple_labels);
+                perimeters, charges      = Defect_Perimeter_and_Charge(contour_paths,theta,"Nematic");
                 defect_areas = perimeters.^(2) /(4*π);
 
                 # Compute number of strings with +1, -1 and 0 charges
-                ρQ_plus = sum(charges .== 0.5)  #/ (L^2);
-                ρQ_min  = sum(charges .== -0.5) #/ (L^2);
+                ρQ_plus = sum(charges .== 0.5);
+                ρQ_min  = sum(charges .== -0.5);
                 ρQ_     = ρQ_plus+ρQ_min;
                 # Average length of plus, min, and zero charge strings
                 Aplus = length(defect_areas[charges .==  0.5])>0 ? mean(defect_areas[charges .== 0.5])*(Δx^2)  : 0;
@@ -314,7 +304,7 @@ function defect_analysis(idx, options)
             # ------------------------------------------------------------------------------------------------------- #
             row = (; t = [t] )
             if polar_flag
-                row = merge(row, (; rhoP = [ρP_], rhoplus = [ρP_plus], rhomin = [ρP_min], rho0 = [ρP_0], 
+                row = merge(row, (; NdefectP = [ρP_], NdefectPlusP = [ρP_plus], NdefectMinP = [ρP_min], Ndefect0P = [ρP_0], 
                                     Lmean = [Lmean], Lplus = [Lplus], Lmin = [Lmin], L0 = [L0],
                                     wmean = [wmean], wplus = [wplus], wmin = [wmin], w0 = [w0],
                                     P0 = [P0], S0 = [S0],
@@ -323,7 +313,7 @@ function defect_analysis(idx, options)
             end
 
             if nematic_flag
-                row = merge(row, (; rhoQ = [ρQ_], rhoplusQ = [ρQ_plus], rhominQ = [ρQ_min],
+                row = merge(row, (; NdefectQ = [ρQ_], NdefectPlusQ = [ρQ_plus], NdefectMinQ = [ρQ_min],
                                     Amean = [Amean], Aplus = [Aplus], Amin = [Amin] ))
             end
 
@@ -337,16 +327,16 @@ function defect_analysis(idx, options)
                 # Draw figure corresponding to the mask
                 fig       = Figure(size = (1000*sc, 1000*sc))
                 ax        = Makie.Axis(fig[1,1], xlabel = "x", ylabel = "y", aspect = DataAspect())
-                # Plot skeletons 
-                h         = heatmap!(ax, M[Nx:2*Nx,1:Ny]+skeletons[Nx:2*Nx,1:Ny], colormap=:YlOrRd_9, colorrange = (0,maximum(contours)))
+                # Plot masks 
+                h         = heatmap!(ax, M[Nx:2*Nx,1:Ny]+(skeletons[Nx:2*Nx,1:Ny].>0)+(contoursP[Nx:2*Nx,1:Ny].>0), colormap=:YlOrRd_9, colorrange = (0,1))
                 # Add nematic field
-                Colorbar(fig1[1, 2], h, colorrange=(0,maximum(contours)))
+                Colorbar(fig[1, 2], h, colorrange=(0,1))
                 # Axis layout
-                tightlimits!(ax1)
-                hideydecorations!(ax1)
-                hidexdecorations!(ax1)
+                tightlimits!(ax)
+                hideydecorations!(ax)
+                hidexdecorations!(ax)
                 # Save fig* in dirf* with corresponding time.
-                save(string(dirf,@sprintf("%04i",i),".png"), fig1)
+                save(string(dirf,@sprintf("%04i",i),".png"), fig)
             end
         end
     end
@@ -361,57 +351,13 @@ curr_dir = string(@__DIR__)
 # Loop over all simulations and perform defect analysis
 
 for i in 1:N_sim
-    fpath = curr_dir*"/Data/"*string(i)
-    if isdir(fpath)
+    dir_data = dir_df*string(i)
+    if isdir(dir_data)
         try
             defect_analysis(i, options)
         catch
             println("Error in defect_analysis for simulation index: ", i)
            continue
-        end
-    end
-end
-
-# ------------------------------------------------------------------------------------------------------- #
-# ---------------------------------------- AVERAGE DATA ANALYSIS ---------------------------------------- #
-# ------------------------------------------------------------------------------------------------------- #
-# Produce an output file with the average defect properties. 
-# It averages over time the Defect_properties.csv file, then merges them with the original data frame.
-output_path = curr_dir*"/Average_defect_properties.csv"
-param_df    = df
-
-# Remove file if it exists and overwrite it
-isfile(output_path) && rm(output_path)
-# Build column names
-header = []
-if options["polar_flag"]
-    append!(header, ["rhoP", "rhoplus", "rhomin", "rho0", "Lmean", "Lplus", "Lmin", "L0", "wmean", "wplus", "wmin", "w0", 
-                     "P0", "S0", "Pmean", "Smean", "Pplus", "Splus", "Pmin", "Smin"])
-end
-if options["nematic_flag"]
-    append!(header, ["rhoQ", "rhoplusQ", "rhominQ", "Amean", "Aplus", "Amin"])
-end
-# Create empty DataFrame and initialize header
-param_line  = names(param_df)[1:end]
-header_line = permutedims(vcat(param_line, header))
-try
-    CSV.write(output_path, Tables.table(header_line), writeheader=false)
-    println("CSV file created: ", output_path)
-catch
-    println("Error writing header to CSV file: ", output_path)
-    exit(1)
-end
-
-# Compute the average properties of the strings over the last K snapshots.
-for i in 1:N_sim
-    fpath = curr_dir*"/Figures/"*string(i)
-    if isdir(fpath)
-        try
-            file_df = CSV.read(fpath*"/Defect_properties.csv",header=false,delim=',',skipto=2,types=Float64,DataFrame)
-            average_defect_properties(i, file_df, param_df, output_path, K)
-        catch
-            println("Error in average_defect_properties for simulation index: ", i)
-            continue
         end
     end
 end

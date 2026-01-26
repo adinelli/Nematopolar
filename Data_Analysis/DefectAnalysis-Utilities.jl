@@ -1,3 +1,37 @@
+# This code contains utility functions for the analysis of defects in 2d nematic/polar fields.
+
+#=
+LIST OF FUNCTIONS:
+    # Data wrapping (extension via periodicity):
+        periodic_wrapping_matrix(M,M_PBC)
+        top_left_periodic_wrapping_matrix(M,M_PBC)
+        top_left_periodic_wrapping_vector_field(V,V_PBC)
+    # Segmentation of string regions and boundaries:
+        SortLabels_ConnectedComponents(labels,start_index::Int)
+        Segment_Central_Region(M_PBC)
+        DetermineComponents_WithHoles(labels)
+        ExtractContour(labels)
+    # Defect properties:
+        Value_Order_Parameters(labels, M, S, Nstrings)
+        Defect_Perimeter_and_Charge(contour_paths,theta,order::String)
+        Defect_Area(labels, Nstrings)
+    # String skeletonization:
+        Skeletonize_Strings(labels, Nstrings)
+        ExtractSkeletonPaths(skeleton, Nstrings)
+        SkeletonPath_ShiftedStrings(skeleton_paths, Nstrings, shift::Int)
+        Extract_ShiftedSkeletonMasks(skeleton_paths_shifted, Nstrings, w, h)
+        String_Profiles_From_Skeletonization(skeleton_paths, labels)
+    # Profile computations along strings:
+        Compute_Scalar_Profile!(profile, skeleton_paths, field)
+        Compute_Tangential_Profile!(profile, skeleton_paths, field)
+        Compute_Normal_Profile!(profile, skeleton_paths, field)
+=#
+
+
+# --------------------------------------------------------------------------------------------- #
+# --------------------------------- DATA WRAPPING TOOLS --------------------------------------- #
+# --------------------------------------------------------------------------------------------- #
+
 # Create a periodic wrapping of a 2d matrix over 9 quadrants.
 #   X X X
 #   X X X
@@ -66,6 +100,11 @@ function SortLabels_ConnectedComponents(labels,start_index::Int)
     return labels
 end
 
+
+
+# ---------------------------------------------------------------------------------------------- #
+# -------------------------- SEGMENTATION OF STRING REGIONS AND BOUNDARIES --------------------- #
+# ---------------------------------------------------------------------------------------------- #
 
 # This function takes the masked region extended via periodicity, M_PBC,
 # and segments it in the central region [w, 2w] x [h, 2h].
@@ -171,8 +210,8 @@ function DetermineComponents_WithHoles(labels)
     return simple_labels, patchy_labels
 end
 
-
-
+# Extract boundaries of connected components. Return the contour mask 
+# and the traced paths as a dictionary associating each label to its boundary.
 function ExtractContour(labels)
     w, h = size(labels)
     # Identify the boundaries of each connected component
@@ -247,20 +286,10 @@ function ExtractContour(labels)
     return contour, contour_paths
 end
 
-# Compute the area associated with each label
-function Defect_Area(labels, Nstrings)
-    if Nstrings==0
-       return []
-    end
-    defect_areas = zeros(Nstrings);
 
-    # Loop through all labels excluding 0 (background)
-    for Z in 1:Nstrings
-    	defect_areas[Z] = count(==(Z), labels);
-    end
-
-    return defect_areas;
-end
+#---------------------------------------------------------------------------------------------#
+#------------------------------------ DEFECT PROPERTIES --------------------------------------#
+#---------------------------------------------------------------------------------------------#
 
 
 # Compute the polar and nematic order parameters associated with each label,
@@ -277,26 +306,6 @@ function Value_Order_Parameters(labels, M, S, Nstrings)
 
     return order_parameters;
 end
-
-
-
-# Compute the polar and nematic order parameters associated with each label,
-# including the background (0).
-# M is the polar order parameter, S is the nematic order parameter.
-function Minima_Order_Parameters(labels, M, S, Nstrings)
-    min_order_parameters = zeros(Nstrings+1,2);     # Row -> Defect; Column -> Polar (1), Nematic (2)
-
-    # Loop through all labels including 0 (background)
-    for Z in 0:Nstrings
-    	min_order_parameters[Z+1,1] = minimum(M[labels.==Z]); # Polar
-    	min_order_parameters[Z+1,2] = minimum(S[labels.==Z]); # Nematic
-    end
-
-    return min_order_parameters;
-end
-
-
-
 
 function Defect_Perimeter_and_Charge(contour_paths,theta,order::String)
     # Check order.
@@ -355,6 +364,22 @@ function Defect_Perimeter_and_Charge(contour_paths,theta,order::String)
     return defect_perimeters, defect_charges
 end
 
+# Compute the area associated with each label
+function Defect_Area(labels, Nstrings)
+    if Nstrings==0
+       return []
+    end
+    defect_areas = zeros(Nstrings);
+
+    # Loop through all labels excluding 0 (background)
+    for Z in 1:Nstrings
+    	defect_areas[Z] = count(==(Z), labels);
+    end
+
+    return defect_areas;
+end
+
+
 
 #---------------------------------------------------------------------------------------------#
 #--------------------------------- COMPONENT SKELETONIZATION ---------------------------------#
@@ -383,45 +408,6 @@ function Skeletonize_Strings(labels)
     end
     return skeletons
 end
-
-
-# Extract the skeletons of the strings and shift it along 
-# the normal direction with respect to the string orientation.
-# This allows us to track profiles just next to the string.
-function Skeletonize_ShiftedStrings(labels, orientations, pixel_shift)
-    w, h = size(labels)
-    labels_list = unique(labels)
-    # Initialize the skeleton
-    skeletons = zeros(Int, w, h)
-    shifted_skeletons = zeros(Int, w, h)
-
-    # Iterate over each label
-    for x in labels_list
-        if x == 0
-            continue
-        end
-
-        # Create a mask for the current label
-        mask = (labels .== x)
-
-        # Create a skeleton for the current label
-        skeletons += x .* thinning(mask)
-
-        # Determine the shift direction (normal to the string)
-        theta = orientations[x]
-        # Normal vector components
-        nx = -sin(theta)
-        ny =  cos(theta)
-        # Determine the shift in pixels (rounded to nearest integer)
-        dx = round(Int, pixel_shift*nx)
-        dy = round(Int, pixel_shift*ny)
-
-        # Apply a shift to the skeleton
-        shifted_skeletons = circshift(skeletons, (dx, dy))
-    end
-    return shifted_skeletons
-end
-
 
 # Extract directed graph of the skeleton associated with a string.
 # The parameter l corresponds to the additional number of pixels to
@@ -577,6 +563,86 @@ function ExtractSkeletonPaths(skeletons,l)
     return skeleton_paths, orientation
 end
 
+
+# Extract the skeletons of the strings and shift it along 
+# the (locally) normal direction, obtaining two skeleton paths (above and below).
+# This allows us to track profiles just next to the string.
+function SkeletonPath_ShiftedStrings(skeleton_paths, pixel_shift)
+    labels = collect(keys(skeleton_paths))
+
+    # Initialize empty shifted skeleton paths
+    shifted_skeleton_paths_above = Dict{Int, Vector{Tuple{Int, Int}}}()
+    shifted_skeleton_paths_below = Dict{Int, Vector{Tuple{Int, Int}}}()
+
+    for Z in labels
+        # String path
+        path = skeleton_paths[Z]
+        if length(path) < 2
+            continue
+        end
+
+        # Initialize adjacent shifted paths
+        path_above    = Tuple{Int, Int}[]
+        path_below    = Tuple{Int, Int}[]
+        
+        # Individuate the starting point and
+        # set the profile to s=0 there.
+        x0, y0 = path[1]
+        next   = 2  # Next entry in the path
+        comp   = 7  # Shifted distance for normal vector computation
+        while comp <= length(path)
+            # Look at the next point along the path
+            x1, y1 = path[comp]
+            # Calculate the distance between current point and the next point
+            dx = x1 - x0
+            dy = y1 - y0
+            # Calculate the Euclidean distance
+            ds = sqrt(dx^2 + dy^2)
+            # Compute the normal vector components (multiplied by pixel_shift)
+            nx = pixel_shift*(-dy)/ds
+            ny = pixel_shift*dx/ds
+            # Determine the shifted point (rounded to nearest integer)
+            x_above = round(Int, 0.5*(x1+x0) + nx)
+            y_above = round(Int, 0.5*(y1+y0) + ny)
+            x_below = round(Int, 0.5*(x1+x0) - nx)
+            y_below = round(Int, 0.5*(y1+y0) - ny)
+            # Append the shifted points to the respective paths
+            push!(path_above, (x_above, y_above))
+            push!(path_below, (x_below, y_below))
+
+            # Update the previous point
+            x0, y0 = path[next]
+            next  += 1
+            comp  += 1
+        end
+
+        # Store the shifted paths in the dictionaries
+        shifted_skeleton_paths_above[Z] = collect(path_above)
+        shifted_skeleton_paths_below[Z] = collect(path_below)
+        # Reset current paths for the next label
+        empty!(path_above)
+        empty!(path_below)
+    end
+
+    return shifted_skeleton_paths_above, shifted_skeleton_paths_below
+end
+
+# Obtain the skeleton mask associated to a skeleton path.
+function Extract_ShiftedSkeletonMasks(skeleton_paths, simple_labels)
+    w, h = size(simple_labels)
+    labels = collect(keys(skeleton_paths))
+    mask = zeros(Int, w, h)
+    for Z in labels
+        path = skeleton_paths[Z]
+        @inbounds for (i, j) in path
+            mask[i, j] = Z
+        end
+    end
+    
+    return mask
+end
+
+
 # Extract the profile of each string from its skeleton path.
 # By profile, we mean the curvilinear coordinate s along the string,
 # starting from one endpoint and going to the other.
@@ -678,8 +744,9 @@ function String_Profiles_From_Skeletonization(skeleton_paths, labels)
 end
 
 
+
 #---------------------------------------------------------------------------------------------#
-#-------------------------- COMPUTE PROPERTIES INSIDE EACH STRING ----------------------------#
+#----------------------------- COMPUTE PROFILES ALONG EACH STRING ----------------------------#
 #---------------------------------------------------------------------------------------------#
 
 # We build a profile of a scalar field along each string.
@@ -776,9 +843,10 @@ function Compute_Normal_Profile!(profile, skeleton_paths, field)
         # set the profile to s=0 there.
         x0, y0 = path[1]
         next   = 2  # Next entry in the path
+        comp   = 7  # Shifted distance for normal vector computation
         while next <= length(path)
             # Look at the next point along the path
-            x1, y1 = path[next]
+            x1, y1 = path[comp]
             # Calculate the distance between consecutive points
             dx = x1 - x0
             dy = y1 - y0
@@ -786,8 +854,9 @@ function Compute_Normal_Profile!(profile, skeleton_paths, field)
             ds = sqrt(dx^2 + dy^2)
             push!(y_values[Z],field[x1,y1,1]*(-dy)/ds+field[x1,y1,2]*dx/ds)
             # Update the previous point
-            x0, y0 = x1, y1
+            x0, y0 = path[next]
             next  += 1
+            comp  += 1
         end
         # Repeat the last value to match the profile length
         push!(y_values[Z],y_values[Z][end]) 

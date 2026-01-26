@@ -1,0 +1,2 @@
+fn,L,N,rho0,Rd,D0,a,alphaP,betaP,kP,alphaQ,betaQ,kQ,chi,nu1,nu2,lambda,Gamma,eps_P,eps_Q,zetarho,zetap,zetap2,zetaQ,dt_min,Tf,StoreInter,Initialization,eta0,etaP,etaQ,seed
+1,20,2048,0.6,5,0.0001,1.0,0,0.1,0.0001,0.1,0.1,0.0001,0.1,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0,0,0,0.01,600000.0,20000.0,Homogeneous,0.1,0.1,0.1,1

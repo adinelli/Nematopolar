@@ -14,16 +14,22 @@ using DelimitedFiles
 using Dates
 using Glob
 
+# Output file path 
+file = "./Data/"
+isdir(file) || mkpath(file)  # Create directory if it does not exist
+
+
 # ------ Initialization of simulation grids ------- #
 # System size (square)
 const L  = 10;
 const N  = 512;    # Must be a power of 2!
 const Δ  = L / N
 const Δ2 = Δ^2
+
 # Time step, final time, storage time interval.
 global Δtmin = 0.01;
-const Tf = Int(3e5);
-const Δt_Store = 1e4;
+const Tf = Int(5e3);
+const Δt_Store = 1e2;
 const Δt_check = 0.5;
 
 # Space grid [-L/2,L/2]x[-L/2,L/2]
@@ -55,33 +61,33 @@ grid_dim = (B, B)                          # Dimension of grid
 gridFFT_dim = (div(B,2)+1, B)
 
 # ------ System parameters ------ #
-@show const Rd  = Float64(5.0)         # Renewal rate
+@show const Rd  = Float64(5.0)         # Renewal rate ( τ^{-1} )
 @show const D0  = Float64(1e-4)        # Diffusivity
 # Free energy parameters
-@show const ar  = Float64(1.0)          # Steric coefficient
-@show const ap  = Float64(0.0)          # Pre-factor of p^2 term
-@show const bp  = Float64(-0.1)         # Pre-factor of p^4 term
+@show const a   = Float64(1.0)          # Steric coefficient
+@show const αp  = Float64(0.0)          # Pre-factor of p^2 term
+@show const βp  = Float64(0.1)          # Pre-factor of p^4 term
 @show const kp  = Float64(0.0001)       # Elastic constant for p
-@show const aQ  = Float64(0.1)          # Pre-factor of Q^2 term
-@show const bQ  = Float64(0.1)          # Pre-factor of Q^4 term
+@show const αQ  = Float64(0.1)          # Pre-factor of Q^2 term
+@show const βQ  = Float64(0.1)          # Pre-factor of Q^4 term
 @show const kQ  = Float64(0.0001)       # Elastic constant for Q
 @show const χ   = Float64(0.1)          # Nematopolar coupling
 # Polar/nematic field dynamics
 @show const ν1 = Float64(0.0)           # Flow alignment for P
 @show const ν2 = Float64(0.0)           #
 @show const λ  = Float64(0.0)           # Flow alignment for Q
-@show const Γ  = Float64(1.0).          # Rotational viscosity for P, Q
-@show const εP = Float64(0.0).          # Active extensile term
-@show const εQ = Float64(0.0).          # Active extensile term
+@show const Γ  = Float64(1.0)           # Rotational viscosity for P, Q
+@show const εP = Float64(0.0)          # Active extensile term
+@show const εQ = Float64(0.0)           # Active extensile term
 # Active stress
-@show const ζC  = Float64(0.0)          # Isotropic contractility
+@show const ζρ  = Float64(0.0)          # Isotropic contractility
 @show const ζp  = Float64(0.0)          # Anisotropic stress coefficients (polar)
 @show const ζp2 = Float64(0.0) 
 @show const ζQ  = Float64(0.0)          # Anisotropic stress coefficient (nematic)
 # Viscosity
-@show const ξ   = 1.0
+@show const ξ   = Float64(1.0)
 # Density
-@show const C0  = Float64(0.6)          
+@show const ρ0  = Float64(0.6)          
 # Initialization
 @show const Initialization = "Homogeneous" # Choose between "Homogeneous", "Polarized","Loop"
 @show const seed = Int(123)                # Seed for random number generator
