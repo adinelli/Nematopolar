@@ -1,6 +1,7 @@
-# Nematopolar
-This repository contains the code used for 2d hydrodynamics simulations and data analysis.
-
+# Active topological strings in renewing nematopolar fluids
+This repository contains the code used for $2d$ hydrodynamics simulations and data analysis of nematopolar fluids, 
+as used in the article [Active topological strings in renewing nematopolar fluids](https://arxiv.org/abs/2601.18307),
+Dinelli, Dumoulin, Kruse (2026).
 
 ```julia
 (@v1.10) pkg>  status
