@@ -46,17 +46,17 @@ ky2 = ky.*ky
 W  = plan_rfft(CUDA.ones(Float64, N, N))    # Fourier-transform matrix operator
 Wi = inv(W)                                   # Inverse-Fourier transform
 
-# ------ GPU parameters ↔ Real space mapping ------- #
-# We divide the (N, N) grid into Bx*By blocks, which are further divided into wraps.
-# We assign a wrap to each point of the real space grid. 
-WrapsT::Int = 16                            # N. of wraps per block
-B::Int = ceil(Int, N/WrapsT)               # N. of blocks along x
-# Each block has size (WrapsT * WrapsT). 
-block_dim = (WrapsT, WrapsT)               # Dimension of each block
-grid_dim = (B, B)                          # Dimension of grid
+# ------ GPU parameters ------- #
+# We divide the (N, N) grid into B*B blocks.
+# Each block contains 16x16 threads. 
+# On the hardware, each block is represented by 8 warps.
+B::Int = ceil(Int, N/16)                   # N. of blocks along one dimension
+# Each block has size (16 * 16). 
+block_dim = (16, 16)                       # Size of each block: (16*16 threads)
+grid_dim = (B, B)                          # Grid of B*B blocks
 
-# ------ GPU parameter ↔ Reciprocal space mapping ------ #
-# Note that we first do rfft along x, then fft along y, hence the asymmetric grid
+# Set up the block grid for operations in Fourier space.
+# Note that we first do rfft along x, then fft along y, hence the rectangular grid.
 # The +1 is for the k=0 mode.
 gridFFT_dim = (div(B,2)+1, B)
 
