@@ -74,17 +74,13 @@ gridFFT_dim = (div(B,2)+1, B)
 @show const χ   = Float64(0.1)          # Nematopolar coupling
 # Polar/nematic field dynamics
 @show const ν1 = Float64(0.0)           # Flow alignment for P
-@show const ν2 = Float64(0.0)           #
+@show const ν2 = Float64(0.0)           # Flow alignment for P (isotropic)
 @show const λ  = Float64(0.0)           # Flow alignment for Q
-@show const Γ  = Float64(1.0)           # Rotational viscosity for P, Q
-@show const εP = Float64(0.0)          # Active extensile term
-@show const εQ = Float64(0.0)           # Active extensile term
+@show const Γ  = Float64(1.0)           # Rotational viscosity for P, Q (equal)
+@show const Γ_inv = Float64(1.0/Γ)      # 1/Γ factor
 # Active stress
-@show const ζρ  = Float64(0.0)          # Isotropic contractility
-@show const ζp  = Float64(0.0)          # Anisotropic stress coefficients (polar)
-@show const ζp2 = Float64(0.0) 
 @show const ζQ  = Float64(0.0)          # Anisotropic stress coefficient (nematic)
-# Viscosity
+# Friction
 @show const ξ   = Float64(1.0)
 # Density
 @show const ρ0  = Float64(0.6)          

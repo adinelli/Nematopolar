@@ -78,7 +78,7 @@ function kernel_Compute_stress!(σ_nv, h, H, ρ_, ∇ρ, P, ∇P, ΔP, Q, ∇Q, 
         # Nematic field gradients
         ∂xQ1 = ∇Q[i,j,1];  ∂xQ2 = ∇Q[i,j,2]; 
         ∂yQ1 = ∇Q[i,j,3];  ∂yQ2 = ∇Q[i,j,4]; 
-        # Lαplacians
+        # Laplacians
         ΔPx  = ΔP[i,j,1]; ΔPy  = ΔP[i,j,2];
         ΔQ1  = ΔQ[i,j,1]; ΔQ2  = ΔQ[i,j,2];
 
@@ -98,7 +98,7 @@ function kernel_Compute_stress!(σ_nv, h, H, ρ_, ∇ρ, P, ∇P, ΔP, Q, ∇Q, 
         # Molecular field for polar field
         hx = -ρ^2*(βp*P2-αp*ρ*ρ0_rec)*Px + kp*ΔPx*ρ^2 + 2*kp*ρ*(∂xρ*∂xPx+∂yρ*∂yPx) + ρ^2*χ*(Q2*Py+Q1*Px); h[i,j,1] = hx;
         hy = -ρ^2*(βp*P2-αp*ρ*ρ0_rec)*Py + kp*ΔPy*ρ^2 + 2*kp*ρ*(∂xρ*∂xPy+∂yρ*∂yPy) + ρ^2*χ*(Q2*Px-Q1*Py); h[i,j,2] = hy;
-        # Molecular filed for nematic field
+        # Molecular field for nematic field
         H1 = -2*ρ^2*(2*βQ*QQ-αQ*ρ*ρ0_rec)*Q1 + 2*kQ*ΔQ1*ρ^2 + 4*kQ*ρ*(∂xρ*∂xQ1+∂yρ*∂yQ1) + ρ^2*χ*0.5*(Px^2-Py^2); H[i,j,1] = H1;
         H2 = -2*ρ^2*(2*βQ*QQ-αQ*ρ*ρ0_rec)*Q2 + 2*kQ*ΔQ2*ρ^2 + 4*kQ*ρ*(∂xρ*∂xQ2+∂yρ*∂yQ2) + ρ^2*χ*Px*Py;           H[i,j,2] = H2;
 
@@ -108,19 +108,17 @@ function kernel_Compute_stress!(σ_nv, h, H, ρ_, ∇ρ, P, ∇P, ΔP, Q, ∇Q, 
                                   +0.5*χ*(Q1*(Py*Py-Px*Px)-2*Q2*Px*Py)) -ρ*μ_ij;
                            
         # Non-viscous stress tensor:
-        # σ_nv = sym Ericksen + flow aligment + active + hydrostatic pressure + anti-sym part of Ericksen
-        σ_anti      = 0.5*(Px*hy-hx*Py) + 2*(Q1*H2-H1*Q2);
+        # σ_nv = symmetric Ericksen + flow alignment + active + hydrostatic pressure + anti-symmetric stress
+        σ_anti      = 0.5*(Px*hy-hx*Py) + (Q1*H2-H1*Q2);
         # xx component of the non-viscous stress
         σ_nv[i,j,1] = f_ρμ + (- ρ^2*kp*(∂xPx^2+∂xPy^2)   + ν1*Px*hx + ν2*(Px*hx+Py*hy) 
-                              - ρ^2*kQ*2*(∂xQ1^2+∂xQ2^2) + 2*λ*H1 
-                              - ζρ*ρ^3 - ρ*(ζp*(Px*Px-0.5*P2) + 0.5*ζp2*P2 + ζQ*Q1) );
+                              - ρ^2*kQ*2*(∂xQ1^2+∂xQ2^2) + λ*H1 - ρ*ζQ*Q1 );
         # yy component of the non-viscous stress
         σ_nv[i,j,4] = f_ρμ + (- ρ^2*kp*(∂yPx^2+∂yPy^2) + ν1*Py*hy + ν2*(Px*hx+Py*hy)
-                              - ρ^2*kQ*2*(∂yQ1^2+∂yQ2^2) - 2*λ*H1
-                              - ζρ*ρ^3 - ρ*(ζp*(Py*Py-0.5*P2) + 0.5*ζp2*P2 - ζQ*Q1) );
+                              - ρ^2*kQ*2*(∂yQ1^2+∂yQ2^2) - λ*H1 + ρ*ζQ*Q1 );
         # Symmetric xy component of the non-viscous stress
         σ_symm      = (- ρ^2*(kp*(∂xPx*∂yPx+∂xPy*∂yPy) + 2*kQ*(∂xQ1*∂yQ1+∂xQ2*∂yQ2)) 
-                              + 0.5*ν1*(Px*hy+Py*hx) + 2*λ*H2 - ρ*(ζp*Px*Py + ζQ*Q2));
+                              + 0.5*ν1*(Px*hy+Py*hx) + λ*H2 - ρ*ζQ*Q2 );
         σ_nv[i,j,2] = σ_symm + σ_anti;
         σ_nv[i,j,3] = σ_symm - σ_anti;
     end
@@ -180,10 +178,10 @@ function kernel_Update_PQ!(P, Q, h, H, ∇P, ∇Q, V, ∇V, ρ, Δt)
     # Actin density
     ρ = ρ[i,j];
     # Dynamics of the polar field
-    P[i,j,1] = Px + Δt*(-Vx*∂xPx - Vy*∂yPx - ωxy*Py - ν1*(Px*Vxx+Py*Vxy) - ν2*Px*(Vxx+Vyy) + Γ*hx + εP*ρ*Px)
-    P[i,j,2] = Py + Δt*(-Vx*∂xPy - Vy*∂yPy - ωyx*Px - ν1*(Px*Vxy+Py*Vyy) - ν2*Py*(Vxx+Vyy) + Γ*hy + εP*ρ*Py)
+    P[i,j,1] = Px + Δt*(-Vx*∂xPx - Vy*∂yPx - ωxy*Py - ν1*(Px*Vxx+Py*Vxy) - ν2*Px*(Vxx+Vyy) + Γ_inv*hx )
+    P[i,j,2] = Py + Δt*(-Vx*∂xPy - Vy*∂yPy - ωyx*Px - ν1*(Px*Vxy+Py*Vyy) - ν2*Py*(Vxx+Vyy) + Γ_inv*hy )
     # Dynamics of the nematic field
-    Q[i,j,1] = Q1 + Δt*(-Vx*∂xQ1 - Vy*∂yQ1 - 2*ωxy*Q2 + Γ*H1 - λ*(Vxx-Vyy) + εQ*ρ*Q1)
-    Q[i,j,2] = Q2 + Δt*(-Vx*∂xQ2 - Vy*∂yQ2 - 2*ωyx*Q1 + Γ*H2 - 2*λ*Vxy     + εQ*ρ*Q2)
+    Q[i,j,1] = Q1 + Δt*(-Vx*∂xQ1 - Vy*∂yQ1 - 2*ωxy*Q2 + 0.5*Γ_inv*H1 - λ*(Vxx-Vyy) )
+    Q[i,j,2] = Q2 + Δt*(-Vx*∂xQ2 - Vy*∂yQ2 - 2*ωyx*Q1 + 0.5*Γ_inv*H2 - 2*λ*Vxy     )
     return nothing
 end

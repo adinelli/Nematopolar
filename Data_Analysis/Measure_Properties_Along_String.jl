@@ -127,7 +127,7 @@ function Compute_Ericksen_Stress!(σs, σa, Π, ρ_, ∇ρ, P, ∇P, ΔP, Q, ∇
             σs[i,j,3] = - ρ^2*(kp*(∂xPx*∂yPx+∂xPy*∂yPy) + 2*kQ*(∂xQ1*∂yQ1+∂xQ2*∂yQ2));;
 
             # Antisymmetric part of the Ericksen stress tensor
-            σa[i,j] = 0.5*(Px*hy-hx*Py) + 2*(Q1*H2-H1*Q2);
+            σa[i,j] = 0.5*(Px*hy-hx*Py) + (Q1*H2-H1*Q2);
         end
     end
     return nothing
